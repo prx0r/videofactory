@@ -50,6 +50,25 @@ def for_path(sb_path):
     raise ValueError(f'no project lane matches {sb_path} (set VF_PROJECT to force one)')
 
 
+def thumbnail_name(sb_path):
+    """Preferred per-unit thumbnail filename for the intro hold.
+
+    Lanes own their scheme via thumbnail_for(unit); default is the
+    frozen chNN scheme, so tantrasara/shiva behavior is unchanged.
+    The caller (holds.intro_hold) still falls back to series.png."""
+    name, mod = for_path(sb_path)
+    unit = mod.unit_id(sb_path)
+    fn = getattr(mod, 'thumbnail_for', None)
+    if callable(fn):
+        try:
+            got = fn(unit)
+            if got:
+                return got
+        except Exception:
+            pass
+    return f'ch{unit}.png'
+
+
 def intro_args(sb_path, blocks, glossary=None):
     """Intro bug arguments from the lane plugin: title entry, header
     block (or None), numeral semantics. Callers pass these straight to

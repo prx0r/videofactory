@@ -1,4 +1,4 @@
-# AUDIO REGISTRY — working board (updated 2026-11-14 ~06:45 UTC)
+# AUDIO REGISTRY — working board (updated 2026-11-15 ~05:40 UTC)
 
 Single source of truth for the "all audio, audio-only" session. No visuals in
 this phase. Update this file as work lands; it is the shared board other
@@ -33,8 +33,15 @@ Per unit: `render_chapter` → `assemble_chapter` → `rclone copyto` r2 +
 byte-verify → delete work dir **only on success**. Isolated per-unit work dir
 under `<lane>/renders/_work/<stem>`.
 
-- Script: `/tmp/audio_to_r2.sh` (nibbana→para→tibetan→deathworks→paratrishika).
-  Analayo has its own builder (`/tmp/analayo_build.py`); shiva-unfunny runs
+- **Canonical driver (2026-11-15): `ops/audio/complete.py`**, run by the
+  systemd unit **`vf-audio.service`** (`Restart=on-failure`, enabled), or via
+  MCP **`vf_audio`** / observed with **`vf_audio_status`**. Lease order
+  nibbana → paramarthasara → tibetan-dead → deathworks → **paratrishika last**.
+  It is idempotent (skips R2-published units), resumable (content-hash cache),
+  depth-first with per-unit retries, and owns a correct GB-based disk guard.
+  `ops/audio/{MASTER_QUEUE*,watchdog,overnight_reporter}.sh` and the `/tmp`
+  pools/sentinels are **retired** — do not run them.
+- Analayo has its own builder (`/tmp/analayo_build.py`); shiva-unfunny runs
   its repo-native `tools/build_all.py`.
 - Env: `VF_TTS=~/videofactory/core/builders/tts_line.py` (pronunciation-fixed
   copy; frozen shiva tool untouched), `VF_PROJECT/VF_REPO/VF_RENDERS` per lane.
@@ -135,15 +142,39 @@ Solved before queueing — no gate blockers remain for audio:
 ## Commands (resume)
 
 ```bash
-# audio-only, disk-light, all lanes (already running detached):
-#   /tmp/audio_to_r2.sh  (nibbana -> paramarthasara -> tibetan-dead -> deathworks -> paratrishika)
-# analayo Rung A (already running detached):
-#   python3 /tmp/analayo_build.py
-# shiva-unfunny STANDARD (already running detached):
-#   python3 tools/build_all.py  (in ~/shiva-sutras)
-# single unit, disk-light:
+# CANONICAL: autonomous completion (idempotent; skips R2-published; paratrishika last)
+sudo systemctl start vf-audio.service        # or: systemctl restart
+systemctl status vf-audio.service            # active
+python3 ops/audio/complete.py --status       # pending/published board
+tail -f /tmp/vf_audio_supervisor.log         # per-unit progress
+cat /tmp/vf_audio_heartbeat.json             # current unit + disk
+
+# one unit only (manual), also runs detached-safe in foreground:
+python3 ops/audio/complete.py --only paratrishika:v07
+# via MCP (HTTP service): vf_audio(project, unit) / vf_audio_status()
+
+# single-stage debugging (never the queue path):
 export VF_TTS=$HOME/videofactory/core/builders/tts_line.py
 VF_PROJECT=nibbana VF_REPO=$HOME/nibbana VF_RENDERS=$HOME/vol/nibbana/renders/_work/nXX \
   python3 ~/videofactory/core/builders/render_chapter.py \
   ~/nibbana/storyboards/storyboard_nXX.json
 ```
+
+## Postmortem 2026-11-15 — why the audio queue stopped (and the guards)
+
+- **Symptom:** every unit died `render rc=-9` after 1–6 min; log showed
+  `GAVEUP ... missing_audio=337` on paratrishika and no unit advanced.
+- **Root cause:** `/tmp/disk_sentinel.sh` computed free space as
+  `df -k $4 / 1048576` (= **GB**) but compared it to `900` (**MB**), so it
+  always read "2 MB free" and `kill -9`'d the newest `render_chapter`
+  every 30–60s — for 14 hours. Compounding it, the prior session's
+  `/tmp/parallel_pool.sh` (3 concurrent workers) and `overnight_reporter.sh`
+  were still alive, competing with the new run.
+- **Fix:** killed the sentinel + stale pool/reporter, neutralised the script;
+  `tts_line.py` now retries free-tier Fish (429/5xx/timeout) with backoff;
+  `ops/audio/complete.py` runs depth-first per-unit (cache hot) with retries,
+  an authoritative R2 check before any "done", and a unit-explicit GB disk
+  guard. Installed as `vf-audio.service` so it survives sessions.
+- **Guards:** BARS 34–36; `tests/test_audio_supervisor.py` asserts the queue
+  ends with paratrishika, `_free_gb` is sane, and the GB-vs-MB comparison
+  pattern never reappears in-repo.

@@ -524,7 +524,7 @@ def _main_inner():
     if _starts_at_top:
         import lane_api as _api2
         _intro = _api2.intro_args(sys.argv[1], blocks, _gl)
-        _HOLD0 = _H.intro_hold(_ch, _intro['title'], _lane['assets'], _lane['thumbbox'], _intro['numeral'], _lane['art_center'], _intro['header'])
+        _HOLD0 = _H.intro_hold(_ch, _intro['title'], _lane['assets'], _lane['thumbbox'], _intro['numeral'], _lane['art_center'], _intro['header'], thumb_file=_api2.thumbnail_name(sys.argv[1]))
     if _HOLD0 is None:
         _HOLD0 = hold_for.get(_first_verse['id'], _blank) if _first_verse else _blank
     _PRE_IMG = _HOLD0 if _starts_at_top else _blank

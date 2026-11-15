@@ -2,10 +2,13 @@
 """Videofactory MCP server — agent control plane for the video factory (stdio).
 
 Senses (read-only): vf_projects, vf_status, vf_units, vf_unit, vf_issues,
-vf_gate, vf_logs, vf_finals, vf_catalog, vf_motion, vf_check, vf_tests, vf_skills, vf_skill.
+vf_gate, vf_logs, vf_finals, vf_catalog, vf_motion, vf_check, vf_tests,
+vf_skills, vf_skill, vf_audio_status (audio completion board).
 Decides: vf_triage (gate verdict + per-issue skill routing + recommended step).
 Acts: vf_launch (gated immediate render), vf_queue (gated render in the next
-gap), vf_pack (zip finals), vf_publish (R2 upload + byte-verify),
+gap), vf_audio (launch autonomous audio completion supervisor: render ->
+publish to R2 -> delete; idempotent, paratrishika last), vf_pack (zip finals),
+vf_publish (R2 upload + byte-verify),
 vf_seamless_draw (locked etch-to-GIF segment: pen-drawn exact opening
 frame -> motion (speed/direction) -> slow white fade, byte-verified),
 vf_seamless_recipes (list saved segment recipes),
@@ -128,8 +131,19 @@ def _pack_name(series, digits):
     return f"{series}-{'+'.join(str(d) for d in ds)}.zip"
 
 
-def _recommend_action(approved, green, final_bytes, busy):
+def _closed_lanes():
+    """Owner-closed lanes from REGISTRY.json (no further work, even if gate green)."""
+    try:
+        reg = json.load(open(os.path.join(ROOT, "REGISTRY.json"), encoding="utf-8"))
+        return set((reg.get("closed_lanes") or {}).keys())
+    except (OSError, ValueError):
+        return set()
+
+
+def _recommend_action(approved, green, final_bytes, busy, closed=False):
     """Next-action derivation (pure; tested in tests/test_mcp.py)."""
+    if closed:
+        return "closed: lane owner-closed, no further work — do not launch"
     if not (approved and green):
         missing = [name for name, ok in
                    (("approval", approved), ("storyboard-green", green)) if not ok]
@@ -154,8 +168,8 @@ def _publish_targets_ok(local_path, key):
             return False, "local_path must live under ~/vol"
     except ValueError:
         return False, "bad local_path"
-    if not re.fullmatch(r"(tantrasara|shiva|factory)/[\w][\w\-./]*\.\w+", key or "") or ".." in key:
-        return False, "key must look like tantrasara/<name>.ext or factory/<name>.ext (no ..)"
+    if not re.fullmatch(r"(?:[a-z][a-z0-9_-]*)/[\w][\w\-./]*\.\w+", key or "") or ".." in key:
+        return False, "key must look like <lane>/<name>.ext (no ..)"
     if not os.path.isfile(lp):
         return False, "local file missing"
     return True, ""
@@ -475,9 +489,12 @@ async def vf_gate(project: str, unit: str) -> str:
         except Exception:
             approved = False
         green = rc == 0
+        closed = project in _closed_lanes()
         return {"unit": unit, "stem": stem, "storyboard_green": green,
                 "approved": approved,
-                "may_render": bool(green and approved)}
+                "may_render": bool(green and approved and not closed),
+                "closed": closed,
+                "note": "lane owner-closed, no further work" if closed else ""}
     try:
         return json.dumps(await _run_sync(_work), indent=2)
     except (FileNotFoundError, ValueError) as e:
@@ -875,9 +892,12 @@ async def vf_triage(project: str, unit: str) -> str:
                             "auto": meta.get("auto"), "needs_owner": meta.get("needs_owner"),
                             "action": act})
         busy = bool(_builders_running())
+        closed = project in _closed_lanes()
+        st["closed"] = closed
         st["gate"] = {"storyboard_green": green, "approved": approved,
-                      "may_render": bool(green and approved)}
-        st["recommended"] = _recommend_action(approved, green, st["final"], busy)
+                      "may_render": bool(green and approved and not closed),
+                      "closed": closed}
+        st["recommended"] = _recommend_action(approved, green, st["final"], busy, closed)
         st["actions"] = actions
         return st
     try:
@@ -1050,6 +1070,84 @@ async def vf_publish(local_path: str, key: str) -> str:
             return {"published": False, "reason": reason}
         lp = os.path.realpath(os.path.expanduser(local_path))
         return _publish_sync(lp, key)
+    return json.dumps(await _run_sync(_work), indent=2)
+
+
+# ─── Audio completion (autonomous supervisor) ──────────────
+
+AUDIO_SUPERVISOR = os.path.join(ROOT, "ops", "audio", "complete.py")
+AUDIO_DONE = "/tmp/vf_audio_ALL_DONE"
+AUDIO_HB = "/tmp/vf_audio_heartbeat.json"
+AUDIO_LOG_PATH = "/tmp/vf_audio_supervisor.log"
+
+
+def _audio_running():
+    rc, out = _sh(["pgrep", "-f", "ops/audio/complete[.]py"], timeout=10)
+    return [l for l in out.split() if l.strip()]
+
+
+def _audio_status_sync():
+    st = {"done": os.path.exists(AUDIO_DONE),
+          "supervisor_running": bool(_audio_running()),
+          "pids": _audio_running(), "heartbeat": None, "free_gb": None,
+          "log_tail": []}
+    try:
+        s = os.statvfs("/")
+        st["free_gb"] = round(s.f_bavail * s.f_frsize / float(2 ** 30), 2)
+    except OSError:
+        pass
+    try:
+        st["heartbeat"] = json.load(open(AUDIO_HB, encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    try:
+        st["log_tail"] = open(AUDIO_LOG_PATH, encoding="utf-8").read().splitlines()[-15:]
+    except OSError:
+        pass
+    return st
+
+
+@mcp.tool()
+async def vf_audio_status() -> str:
+    """Audio completion board: done marker, live heartbeat, disk, log tail."""
+    return json.dumps(await _run_sync(_audio_status_sync), indent=2)
+
+
+@mcp.tool()
+async def vf_audio(project: str = "", unit: str = "") -> str:
+    """Launch the autonomous audio supervisor (render -> publish to R2 -> delete).
+
+    Idempotent: skips units already on R2, resumes partial caches, safe to call
+    repeatedly. Refuses if an instance is already running. With project+unit,
+    runs only that unit.
+
+    Args:
+        project: Optional lane to limit (e.g. paratrishika)
+        unit: Optional unit to limit (e.g. v07)
+    """
+    def _work():
+        only = ""
+        if project and unit:
+            only = "%s:%s" % (project, unit)
+        elif project or unit:
+            return {"launched": False,
+                    "reason": "give both project and unit, or neither"}
+        running = _audio_running()
+        if running:
+            return {"launched": False, "reason": "audio supervisor already running",
+                    "pids": running}
+        if not os.path.exists(AUDIO_SUPERVISOR):
+            return {"launched": False, "reason": "supervisor missing"}
+        cmd = [sys.executable, AUDIO_SUPERVISOR] + (["--only", only] if only else [])
+        log = "/tmp/vf_audio_launch.out"
+        with open(log, "a", encoding="utf-8") as lf:
+            lf.write("== vf_audio start %s %s\n" %
+                     (time.strftime("%FT%TZ", time.gmtime()), only or "ALL"))
+            p = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT,
+                                 stdin=subprocess.DEVNULL, start_new_session=True,
+                                 cwd=ROOT)
+        return {"launched": True, "pid": p.pid, "scope": only or "full queue",
+                "note": "poll vf_audio_status; done marker %s" % AUDIO_DONE}
     return json.dumps(await _run_sync(_work), indent=2)
 
 

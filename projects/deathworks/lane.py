@@ -40,6 +40,10 @@ def paths(repo, unit):
             'storyboards': [os.path.join(lane_root, 'storyboards', f'storyboard_{slug}.json')]}
 
 
+def thumbnail_for(unit):
+    return f'{_slug(unit)}.png'
+
+
 def numeral_for(unit):
     return False  # pieces carry no on-screen numeral (owner may revise)
 

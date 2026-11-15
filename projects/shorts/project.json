@@ -1,0 +1,23 @@
+{
+ "lane": "shorts",
+ "series": "shorts",
+ "lane_dir": ".",
+ "note": "54 short-form cuts (9:16) derived from long-form sources; Roadman/granny engine, not the chapter audio pipeline. Own schema (hook/parts/emblem). See ROADMAN-RECIPE.md.",
+ "repo": "~/videofactory",
+ "renders": "~/vol/shorts/renders",
+ "r2": "r2:svread-audio/shorts",
+ "review_r2": "r2:svread-audio/shorts/review",
+ "match_marks": [
+  "/projects/shorts/",
+  "shorts_"
+ ],
+ "unit_scheme": "short-slug",
+ "unit_target": 54,
+ "tts_model": "fish-audio/s2.1-pro-free",
+ "voices": {
+  "granny": "614f8afd83f841048c040b2c6234d2c1",
+  "roadman": "e64e97ef91304e2894cd72ff03b86d97",
+  "man": "fcfd5ebf496949ed9f76b3a533ee4738",
+  "verse": "4e873c37d4cb439e9bccc4dc1f633290"
+ }
+}

@@ -30,6 +30,10 @@ def paths(repo, unit):
             'storyboards': [os.path.join(lane_root, 'storyboards', f'storyboard_n{unit}.json')]}
 
 
+def thumbnail_for(unit):
+    return f'n{unit}.png'  # per-chapter art lives under nNN scheme
+
+
 def numeral_for(unit):
     return False  # chapters carry no on-screen numeral (owner may revise)
 

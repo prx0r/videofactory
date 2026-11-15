@@ -79,8 +79,30 @@ def main():
         "https://api.fish.audio/compat/v1/audio/speech", data=body,
         headers={"Authorization": f"Bearer {key}",
                  "Content-Type": "application/json"})
-    out = urllib.request.urlopen(req, timeout=120)
-    open(dst + ".tmp", "wb").write(out.read())
+    # transient Fish errors (429 rate limit, 5xx, timeouts) are expected on the
+    # free tier when a chapter fires many calls back-to-back. Retry with
+    # exponential backoff instead of dropping the group (which blocked whole
+    # chapters: p02/p03/n10 burst-failures 2026-11-15).
+    import time as _time
+    import urllib.error as _uerr
+    data, last, attempts = None, None, 4
+    for _a in range(attempts):
+        try:
+            out = urllib.request.urlopen(req, timeout=180)
+            data = out.read()
+            last = None
+            break
+        except _uerr.HTTPError as e:
+            last = e
+            if 400 <= e.code < 500 and e.code != 429:
+                break            # permanent (bad request/auth) — don't loop
+            _time.sleep(min(60, 5 * (2 ** _a)))
+        except (_uerr.URLError, TimeoutError, OSError) as e:
+            last = e
+            _time.sleep(min(60, 5 * (2 ** _a)))
+    if data is None:
+        raise last if last else RuntimeError("fish: no response")
+    open(dst + ".tmp", "wb").write(data)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", dst + ".tmp",
                     "-ar", "44100", "-ac", "1", dst], check=True)
     os.remove(dst + ".tmp")

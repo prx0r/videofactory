@@ -116,3 +116,25 @@ the law.
     poison the tail; precedent 2026-11-08, Roady Hamlet died at ~5s).
     Verify before upload: total bytes even, header size matches data,
     clean ffmpeg decode end to end. Never trust the stitcher.
+34. Disk arithmetic is unit-explicit. `df -k` field 4 is 1K-blocks; convert
+    once to a named unit (bytes → GB) and compare against a GB constant.
+    A guard that compares GB to a MB number reads "2 MB free" forever and
+    sheds work every tick (2026-11-15 `/tmp/disk_sentinel.sh`:
+    `int($4/1048576)` is GB, tested `< 900`; SIGKILLed a render every
+    30–60s for 14h, stalling the entire audio queue). Guards must log the
+    raw number + unit; `tests/test_audio_supervisor.py` asserts `_free_gb`
+    is sane and forbids the GB-vs-MB comparison pattern in-repo.
+35. A resumable unit is never wall-clock-capped. `render_chapter` is
+    content-hash cache-safe and finishes across as many attempts as needed;
+    the driver retries the SAME unit (depth-first, cache hot) before moving
+    on and exits nonzero so the supervisor resumes. The retired parallel
+    pool's ~3-minute per-unit cap produced `GAVEUP ... missing_audio=337`
+    on every large unit and never advanced paratrishika.
+36. One driver owns the queue, and it outlives sessions or is reaped.
+    Detached drivers from a prior session must not linger: on 2026-11-15
+    `/tmp/parallel_pool.sh` and `overnight_reporter.sh` had survived 15h
+    alongside the new run, competing for Fish quota and disk. The canonical
+    runner is the systemd unit `vf-audio.service` (`Restart=on-failure`)
+    around `ops/audio/complete.py`, singleton via flock; a pre-run check
+    names any competing `complete.py`/pool/render process. Free-tier TTS is
+    retried with backoff (429/5xx/timeout), never dropped on first error.

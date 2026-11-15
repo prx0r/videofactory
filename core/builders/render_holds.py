@@ -51,7 +51,7 @@ def main():
             continue
         if h[0].get('id') == 'b_opener':
             # sheets show the same intro bug the video burns
-            _ih = H.intro_hold(_ch, _title, lane['assets'], lane['thumbbox'], _intro['numeral'], lane['art_center'], _intro['header'])
+            _ih = H.intro_hold(_ch, _title, lane['assets'], lane['thumbbox'], _intro['numeral'], lane['art_center'], _intro['header'], thumb_file=_api.thumbnail_name(_sb_arg))
             im = _ih if _ih is not None else H.render_hold(h, None, gl, vg, confirmed_only=False)
             fn = f'{out}/hold{hi:03d}.png'
             im.save(fn)

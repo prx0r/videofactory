@@ -29,6 +29,10 @@ def paths(repo, unit):
             'storyboards': [os.path.join(lane_root, 'storyboards', f'storyboard_d{unit}.json')]}
 
 
+def thumbnail_for(unit):
+    return f'd{unit}.png'
+
+
 def numeral_for(unit):
     return False  # deaths carry no on-screen numeral (owner may revise)
 

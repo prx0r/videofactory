@@ -161,12 +161,26 @@ def lane_for(sb_path):
     """Lane routing shared by sheets and video — delegates to the project
     lane plugin (core/lane_api), so engine code never names a series.
     Returns the same dict shape builders already consume."""
-    import sys as _sys2
+    import sys as _sys2, json as _json2
     _sys2.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '..'))
     import lane_api as _api
     _name, _mod = _api.for_path(sb_path)
     _unit = _mod.unit_id(sb_path)
-    return _mod.paths(_vf.repo_root(), _unit)
+    # Drivers set VF_REPO via paths.apply_series (parity path, unchanged).
+    # A standalone run (gate_storyboard.py, a builder smoke test) has no
+    # VF_REPO; falling back to the tantrasara default silently resolved
+    # nibbana/para storyboards against the wrong tree, failing the glossary
+    # check. The lane's own project.json names its repo — use it.
+    if _os.environ.get('VF_REPO'):
+        _repo = _vf.repo_root()
+    else:
+        _cfgp = _os.path.join(_api.projects_dir(), _name, 'project.json')
+        try:
+            _repo = _os.path.expanduser(
+                _json2.load(open(_cfgp, encoding='utf-8')).get('repo', _vf.repo_root()))
+        except (OSError, ValueError):
+            _repo = _vf.repo_root()
+    return _mod.paths(_repo, _unit)
 
 
 def drops_for(sb_path):
@@ -339,18 +353,27 @@ def shiva_header(blocks):
 
 
 def intro_hold(ch, title=None, asset_dir=None, maxbox=(1400, 730), numeral=None,
-               center_art=False, header=None):
+               center_art=False, header=None, thumb_file=None):
     """Intro bug shared by sheets and video: per-chapter thumbnail fitted
     above the subtitle zone (maxbox bounds the fit — shiva renders smaller
     for elegance). Numeral top-right unless numeral=False (shiva numerals
     pending owner call) or ch01 blessed reference (thumbnail alone, never
-    touched). Art lookup: chNN.png, then series.png, then the legacy
-    tantrasara fallback only when asset_dir is None (default lane).
+    touched). Art lookup: lane-preferred thumb_file, then chNN.png, then
+    series.png, then the legacy tantrasara fallback only when asset_dir
+    is None (default lane). New lanes own their scheme via
+    lane_api.thumbnail_name (nibbana nNN, para pNN, ...); tantrasara/shiva
+    keep the frozen chNN lookup untouched.
     Returns None when no art exists — caller falls back to first verse."""
     import os
     base = _vf.repo_root()
     tdir = asset_dir or os.path.join(base, 'assets', 'thumbnail')
-    tb = os.path.join(tdir, 'ch' + ch + '.png')
+    tb = None
+    if thumb_file:
+        _cand = os.path.join(tdir, thumb_file)
+        if os.path.exists(_cand):
+            tb = _cand
+    if tb is None:
+        tb = os.path.join(tdir, 'ch' + ch + '.png')
     if not os.path.exists(tb):
         tb = os.path.join(tdir, 'series.png')
     if not os.path.exists(tb) and asset_dir is None:

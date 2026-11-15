@@ -54,16 +54,27 @@ def main():
     import holds as _H
     groups = _H.split_phoneme_groups(groups)
 
-    # drops: exist, justified, group-final (M6 computable without audio)
+    # drops: exist, justified, group-final (M6 computable without audio).
+    # Lane-resolve the path (new lanes name drops_<scheme>, e.g. nibbana
+    # drops_n10.json); fall back to classic drops_ch<NN>.json beside the
+    # storyboard when the lane plugin can't resolve.
     import glob as _gg
-    dp = os.path.join(os.path.dirname(os.path.abspath(sb_path)), f'drops_ch{ch}.json')
+    try:
+        dp = _H.lane_for(os.path.abspath(sb_path))['drops']
+    except Exception:
+        dp = os.path.join(os.path.dirname(os.path.abspath(sb_path)), f'drops_ch{ch}.json')
     if os.path.exists(dp):
         d = json.load(open(dp, encoding='utf-8'))
-        have = {b['id'] for g in groups for b in g}
+        # Mirror the renderer: every builder splits groups after each drop
+        # bid (holds.split_after) so a pause can land anywhere, mid-group
+        # included. Without this the gate demanded a drop already be
+        # group-final, contradicting the builder it guards.
+        sgroups = _H.split_after(groups, set(d))
+        have = {b['id'] for g in sgroups for b in g}
         for bid, spec in d.items():
             check(f'drop {bid} in render', bid in have)
             if bid in have:
-                gg = next(g for g in groups if any(x['id'] == bid for x in g))
+                gg = next(g for g in sgroups if any(x['id'] == bid for x in g))
                 check(f'drop {bid} group-final (M6)', gg[-1]['id'] == bid)
             check(f'drop {bid} justified', isinstance(spec, dict)
                   and spec.get('pause', 0) > 0 and (spec.get('why') or '').strip())
