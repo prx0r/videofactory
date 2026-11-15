@@ -194,6 +194,35 @@ def _disk_guard(keep_workdir):
     return free >= MIN_FREE_GB
 
 
+def _warn_competitors():
+    """BARS 36: name any stale detached driver from an earlier session.
+
+    Does not kill (that is an explicit operator action); it logs offenders so
+    a competing pool/sentinel is visible instead of silently starving us.
+    """
+    pats = ("parallel_pool", "disk_sentinel", "overnight_reporter", "MASTER_QUEUE")
+    me = str(os.getpid())
+    try:
+        out = subprocess.run(["ps", "-eo", "pid=,cmd="], capture_output=True,
+                             text=True, timeout=15).stdout
+    except (OSError, subprocess.SubprocessError):
+        return
+    hits = []
+    for line in out.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        pid, _, cmd = line.partition(" ")
+        if pid == me or "complete.py" in cmd:
+            continue
+        if any(p in cmd for p in pats):
+            hits.append(line[:160])
+    if hits:
+        _log("WARNING: stale driver(s) from an earlier session (BARS 36):")
+        for h in hits[:10]:
+            _log("  competitor| " + h)
+
+
 def _write_hb(state):
     state = dict(state, ts=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                  free_gb=round(_free_gb("/"), 2))
@@ -278,6 +307,8 @@ def main():
     if os.path.exists(DONE_PATH) and not only:
         _log("already ALL DONE")
         return 0
+
+    _warn_competitors()
 
     pending = list(QUEUE)
     if only:
