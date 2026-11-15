@@ -160,6 +160,15 @@ VF_PROJECT=nibbana VF_REPO=$HOME/nibbana VF_RENDERS=$HOME/vol/nibbana/renders/_w
   ~/nibbana/storyboards/storyboard_nXX.json
 ```
 
+## Next session (owner direction 2026-11-15)
+
+- The **shorter pieces get the full visual engine**, not white slates:
+  karaoke word-highlight, cards, emblems/GIFs. White batch
+  (`ops/audio/white_batch.py`, service `vf-white`) is built and proven
+  but **stopped/disabled** to give the audio run full resources; only
+  `tibetan-dead/d01_white.mp4` shipped as a sample.
+- Audio queue continues autonomously (`vf-audio.service`); paratrishika last.
+
 ## Postmortem 2026-11-15 — why the audio queue stopped (and the guards)
 
 - **Symptom:** every unit died `render rc=-9` after 1–6 min; log showed
