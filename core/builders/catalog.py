@@ -49,7 +49,16 @@ def _unit_ids(cfg):
         return [f'w{i:02d}' for i in range(1, (target or 5) + 1)]
     if scheme == 'vNN':
         return [f'v{i:02d}' for i in range(1, (target or 36) + 1)]
-    return []
+    # Slug schemes (e.g. shorts): enumerate storyboard files in the lane
+    # so the catalog never invents ids that then read 'missing-storyboard'.
+    lane = str(cfg.get('lane') or cfg.get('series') or '')
+    d = _o.path.join(_o.path.expanduser(str(cfg.get('repo', '~/videofactory'))),
+                     'projects', lane, 'storyboards')
+    try:
+        return sorted(_o.path.splitext(b)[0] for b in _o.listdir(d)
+                      if str(b).endswith('.json'))
+    except OSError:
+        return []
 
 
 def _chapter_title(repo, lane, unit, mod):

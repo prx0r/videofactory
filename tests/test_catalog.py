@@ -27,6 +27,19 @@ class TestCatalog(unittest.TestCase):
         self.assertEqual(C._unit_ids({"unit_target": 36, "unit_scheme": "vNN"}), ["v%02d" % i for i in range(1, 37)])
         self.assertEqual(len(C._unit_ids({"unit_target": 36, "unit_scheme": "vNN"})), 36)
 
+    def test_slug_scheme_enumerates_storyboards(self):
+        import json as _j
+        cfg = _j.load(open(str(ROOT / "projects" / "shorts" / "project.json"),
+                           encoding="utf-8"))
+        ids = C._unit_ids(cfg)
+        self.assertEqual(len(ids), 54)
+        self.assertTrue(all(i.startswith("shorts_") for i in ids))
+        self.assertIn("shorts_dawn_handoff", ids)
+
+    def test_unknown_scheme_missing_dir_returns_empty(self):
+        self.assertEqual(C._unit_ids({"unit_target": 3, "unit_scheme": "nope-slug",
+                                      "repo": "/nonexistent", "lane": "x"}), [])
+
     def test_stem_aliases(self):
         self.assertEqual(C._stem_aliases("n01"), ["n01", "n1"])
         self.assertIn("ch06", C._stem_aliases("ch06"))

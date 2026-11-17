@@ -53,4 +53,36 @@ warning disposition (paratrishika) · thumbnails (trilogy/paratrishika)
 - Shorts automation: vf_shorts_mine + vf_roady_pack (MCP tools over pure
   helpers, tested), index + no-repeat law at projects/shorts/index.json,
   automation section in docs/SHORTS.md. Granny shorts at 20/50; Roady
-  handcrafts follow one at a time per the roadman-shorts skill.
+   handcrafts follow one at a time per the roadman-shorts skill.
+
+## 2026-11-17 ops session (agent, paratrishika untouched)
+- Disk was the single blocker: root 96G at 98% (2.1G free); audio
+  supervisor spun on the 1.5G disk guard all night (free bounced
+  1.1-2.4G). Reclaimed ~0.8G safely: journal vacuum 509M (sudo),
+  14 fish temp wavs 94M, videofactory __pycache__. Left alone:
+  /tmp/vivek-tts 2.6G + /tmp/vivek-staging 1.2G (other agent's,
+  files touched 04:40 today), node_modules ~4.5G (regenerable but
+  other projects'), opencode.db 4.2G (live).
+- R2 is the source of truth for shipped work, not local disk:
+  finals publish-then-delete. vf_finals now merges the R2 listing
+  (stem, bytes, url, source local|r2, verify present/absent).
+- Board fixes (check CANONICAL, 36 passed + 2 new tests):
+  vf_units + catalog._unit_ids enumerate short-slug lanes from
+  projects/<lane>/storyboards so shorts lists 54 real slugs
+  (all needs-review, 0 approvals) instead of s00-s53
+  'missing-storyboard'. Regression tests in test_catalog.py.
+- shiva-sutras: 77/78 finals on R2, s29 missing but lane is
+  owner-closed (REGISTRY.json closed_lanes; gate may_render=false)
+  so no launch — owner call. 65 verify.json on R2; 33 clean,
+  32 report 'blocks unheard'. Decisive check on s47 (worst):
+  downloaded mp4, independent faster_whisper transcription
+  contains the 'missing' blocks' words; audio -25dB, zero dead
+  air. Verdict: ordered_subsequence exact-word matcher false
+  negatives (diacritic/Sanskrit normalization), NOT missing audio.
+  Do not re-render. Matcher fix proposed, not applied (loosening
+  a gate needs owner direction).
+- Audio queue (complete.py QUEUE) already covers every residual:
+  p06/p07, d02-d05, w01-w05 all approved-ready; deathworks wNN
+  resolves to slugs correctly (verified in log). All were only
+  disk-starved. nibbana audio n01-n10 complete on R2.
+- shorts: 54 storyboards, 0 approved_* -> approval-blocked, owner call.

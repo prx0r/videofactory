@@ -384,6 +384,54 @@ async def vf_status() -> str:
     return json.dumps(await _run_sync(_work), indent=2)
 
 
+def _lane_unit_ids(project, cfg, repo):
+    """Unit ids for a lane. Digit schemes enumerate directly; slug schemes
+    (e.g. shorts) enumerate storyboard files so the board never invents ids
+    that then report 'missing-storyboard'."""
+    scheme = cfg.get("unit_scheme", "chNN")
+    target = int(cfg.get("unit_target", 0) or 0)
+    if scheme == "chNN":
+        return [f"{i:02d}" for i in range(1, (target or 22) + 1)]
+    if scheme == "nNN":
+        return [f"n{i:02d}" for i in range(1, (target or 10) + 1)]
+    if scheme == "pNN":
+        return [f"p{i:02d}" for i in range(1, (target or 7) + 1)]
+    if scheme == "dNN":
+        return [f"d{i:02d}" for i in range(1, (target or 5) + 1)]
+    if scheme == "wNN":
+        return [f"w{i:02d}" for i in range(1, (target or 5) + 1)]
+    if scheme == "vNN":
+        return [f"v{i:02d}" for i in range(1, (target or 36) + 1)]
+    if scheme == "sNN":
+        return [f"s{i:02d}" for i in range(0, (target or 78))]
+    lane = cfg.get("lane", project)
+    d = os.path.join(repo, "projects", lane, "storyboards")
+    try:
+        return sorted(os.path.splitext(b)[0] for b in os.listdir(d)
+                      if b.endswith(".json"))
+    except OSError:
+        return []
+
+
+def _r2_file_sizes(remote, timeout=120):
+    """{path: bytes} for all files under a remote prefix, or None on error."""
+    rc, out = _sh(["rclone", "lsf", "--files-only", "--format", "sp",
+                   "--separator", " ", remote], timeout=timeout)
+    if rc != 0:
+        return None
+    rows = {}
+    for line in out.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        size, _, path = line.partition(" ")
+        try:
+            rows[path.strip()] = int(size)
+        except ValueError:
+            continue
+    return rows
+
+
 @mcp.tool()
 async def vf_units(project: str = "tantrasara") -> str:
     """Per-unit stage table for a lane (tantrasara 22, shiva-sutras 78). Derived from artifacts, read-only.
@@ -396,22 +444,7 @@ async def vf_units(project: str = "tantrasara") -> str:
         env, cfg = _project_env(project)
         mod = _api.load_lane(project)
         units = []
-        target = int(cfg.get("unit_target", 0) or 0)
-        scheme = cfg.get("unit_scheme", "chNN")
-        if scheme == "chNN":
-            ids = [f"{i:02d}" for i in range(1, (target or 22) + 1)]
-        elif scheme == "nNN":
-            ids = [f"n{i:02d}" for i in range(1, (target or 10) + 1)]
-        elif scheme == "pNN":
-            ids = [f"p{i:02d}" for i in range(1, (target or 7) + 1)]
-        elif scheme == "dNN":
-            ids = [f"d{i:02d}" for i in range(1, (target or 5) + 1)]
-        elif scheme == "wNN":
-            ids = [f"w{i:02d}" for i in range(1, (target or 5) + 1)]
-        elif scheme == "vNN":
-            ids = [f"v{i:02d}" for i in range(1, (target or 36) + 1)]
-        else:
-            ids = [f"s{i:02d}" for i in range(0, (target or 78))]
+        ids = _lane_unit_ids(project, cfg, env["VF_REPO"])
         for u in ids:
             try:
                 units.append(_unit_state(project, u))
@@ -535,7 +568,7 @@ async def vf_finals(project: str = "tantrasara") -> str:
         r2 = env["VF_R2"]
         bucket, _, prefix = (r2 + "/").partition(":")[2].partition("/")
         prefix = prefix.rstrip("/")
-        out = []
+        local = {}
         for mp4 in sorted(glob.glob(os.path.join(env["VF_RENDERS"], "finals", "*_full.mp4"))):
             stem = os.path.basename(mp4)[:-len("_full.mp4")]
             try:
@@ -543,11 +576,37 @@ async def vf_finals(project: str = "tantrasara") -> str:
                 verdict = ship.get("ship", None)
             except (OSError, ValueError):
                 verdict = None
-            out.append({
+            local[stem] = {
                 "stem": stem, "bytes": os.path.getsize(mp4),
                 "ship": verdict,
                 "url": f"{PUB_BASE}/{prefix}/{stem}_full.mp4",
-            })
+                "source": "local",
+            }
+        out = list(local.values())
+        # Finals live on R2 after publish+delete, so an empty local dir
+        # means shipped, not missing. Merge the R2 listing (read-only).
+        r2map = _r2_file_sizes(r2)
+        if r2map:
+            for path, size in sorted(r2map.items()):
+                if "/" in path or not path.endswith("_full.mp4"):
+                    continue
+                stem = path[:-len("_full.mp4")]
+                verify = f"{stem}_full.mp4.verify.json" in r2map
+                if stem in local:
+                    local[stem]["verify"] = verify
+                    continue
+                out.append({
+                    "stem": stem, "bytes": size,
+                    "ship": None, "verify": verify,
+                    "url": f"{PUB_BASE}/{prefix}/{stem}_full.mp4",
+                    "source": "r2",
+                })
+        else:
+            for row in out:
+                row["source"] = "local"
+        for row in local.values():
+            if "verify" not in row:
+                row["verify"] = None
         return {"project": project, "finals": out}
     try:
         return json.dumps(await _run_sync(_work), indent=2)
